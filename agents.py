@@ -165,62 +165,35 @@ class UCBAgent(Agent):
     pulled once; prior to that, selects among unpulled arms to ensure coverage.
     """
 
-    def __init__(self, c: float = 2.0, rng: Optional[np.random.Generator] = None) -> None:
-        """Construct a UCB agent.
-
-        Args:
-            c: Confidence parameter controlling the exploration bonus (``>= 0``).
-            rng: Optional numpy random generator.
-        """
+    def __init__(self, c: float = 1.0, rng: Optional[np.random.Generator] = None) -> None:
         super().__init__(rng=rng)
-        if float(c) < 0.0:
-            raise ValueError("c must be non-negative")
+        if c < 0: raise ValueError("c must be >= 0")
         self.c = float(c)
-        self.Q: Optional[np.ndarray] = None
-        self.N: Optional[np.ndarray] = None
+        self.Q = None
+        self.N = None
+        self._t = 0  # internal 1-based time
 
     def reset(self, k: int) -> None:
-        """Initialize value estimates and counts for ``k`` arms."""
         self.k = int(k)
-        self.Q = np.zeros(self.k, dtype=float)
-        self.N = np.zeros(self.k, dtype=int)
+        self.Q = np.zeros(self.k, float)
+        self.N = np.zeros(self.k, int)
+        self._t = 0
 
     def select_action(self, t: int) -> int:
-        """Select an action using UCB1 with uniform tie‑breaking among maxima.
-
-        Args:
-            t: 1‑based time step used inside the log term.
-
-        Returns:
-            An integer action index in [0, k‑1].
-
-        TODO:
-        - If any arm has N[a] == 0, select one such arm (round‑robin or random).
-        - Else compute the UCB score Q[a] + c * sqrt(ln t / N[a]) and return an argmax with uniform tie‑breaking.
-        """
-        assert self.Q is not None and self.N is not None and self.k is not None
+        assert self.Q is not None and self.N is not None
+        self._t += 1
         unpulled = np.flatnonzero(self.N == 0)
-        if unpulled.size > 0:
+        if unpulled.size:
             return int(self.rng.choice(unpulled))
-        exploration_bonus = self.c * np.sqrt(np.log(max(t, 1)) / self.N)
-        scores = self.Q + exploration_bonus
+        n = self.N.astype(float)
+        bonus = self.c * np.sqrt(np.log(self._t) / n)
+        scores = self.Q + bonus
         return random_argmax(scores, self.rng)
 
     def update(self, a: int, r: float) -> None:
-        """Update sample-average value estimate for the chosen action.
-
-        Args:
-            a: Action index taken.
-            r: Observed reward.
-
-        TODO:
-        - Increment ``N[a]``.
-        - Update ``Q[a] += (1/N[a]) * (r - Q[a])``.
-        """
         assert self.Q is not None and self.N is not None
         self.N[a] += 1
-        alpha = 1.0 / float(self.N[a])
-        self.Q[a] += alpha * (float(r) - self.Q[a])
+        self.Q[a] += (float(r) - self.Q[a]) / float(self.N[a])
 
 
 class ThompsonSamplingAgent(Agent):
